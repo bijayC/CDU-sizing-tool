@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CDU Sizing Tool</title>
+<style>
+/* ---------- Theme tokens (dark values are declared for both OS setting and manual toggle) ---------- */
+:root{
+  color-scheme:light;
+  --page:#f4f5f6; --surface:#fff; --raise:#f4f5f6; --ink:#191919; --ink2:#5c5c5c;
+  --grid:#e7e7e7; --axis:#c2c2c2; --line:rgba(11,11,11,.13);
+  --series:#257de0; --point:#f47230; --cold:#257de0; --hot:#d93a3b; --accent:#1b64be;
+  --good:#0aac23; --warn:#fbb315; --crit:#dc3c3d; --info:#257de0;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  color-scheme:dark;
+  --page:#0b0b0b; --surface:#191919; --raise:#242424; --ink:#efefef; --ink2:#a3a3a3;
+  --grid:#303030; --axis:#474747; --line:rgba(255,255,255,.13);
+  --series:#338ced; --point:#e76624; --cold:#338ced; --hot:#eb6263; --accent:#6aabf1;
+}}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --page:#0b0b0b; --surface:#191919; --raise:#242424; --ink:#efefef; --ink2:#a3a3a3;
+  --grid:#303030; --axis:#474747; --line:rgba(255,255,255,.13);
+  --series:#338ced; --point:#e76624; --cold:#338ced; --hot:#eb6263; --accent:#6aabf1;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+h1{font-size:17px;margin:0;font-weight:650}
+h2{font-size:14px;margin:0 0 10px;font-weight:650}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ---------- Top bar ---------- */
+header{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;
+  padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+header h1{margin-right:auto}
+.btn{background:var(--surface);border:1px solid var(--axis);border-radius:6px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--raise)}
+.seg{display:flex;border:1px solid var(--axis);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:none;padding:6px 12px;cursor:pointer}
+.seg button:focus-visible{outline-offset:-3px}
+.seg button[aria-pressed=true]{background:#1b64be;color:#fff}
+.menu{position:relative}
+.menu summary{list-style:none}.menu summary::-webkit-details-marker{display:none}
+.menu div{position:absolute;right:0;top:calc(100% + 4px);background:var(--surface);border:1px solid var(--axis);
+  border-radius:6px;padding:4px;display:grid;min-width:170px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.menu div button{border:0;background:none;text-align:left;padding:7px 10px;border-radius:4px;cursor:pointer}
+.menu div button:hover{background:var(--raise)}
+
+/* ---------- Layout ---------- */
+main{display:grid;grid-template-columns:350px minmax(0,1fr);gap:14px;padding:14px 16px;align-items:start}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px}
+#inputs{position:sticky;top:66px;max-height:calc(100vh - 80px);overflow-y:auto}
+#inputs section+section{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+#out{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media (max-width:1180px){.charts{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:860px){main{grid-template-columns:minmax(0,1fr);padding:10px}
+  #inputs{position:static;max-height:none}header{position:static}}
+
+/* ---------- Inputs ---------- */
+.f{margin-bottom:12px}
+.f .top{display:flex;align-items:center;gap:8px}
+.f label{flex:1;min-width:0}
+.f input[type=number]{width:84px;text-align:right}
+.f .u{width:42px;color:var(--ink2);font-size:12px}
+.f input[type=range]{width:100%;margin:5px 0 0;accent-color:#257de0;display:block}
+input[type=number],select{background:var(--surface);border:1px solid var(--axis);border-radius:5px;padding:4px 6px}
+.f select{width:100%;margin-top:4px}
+input.bad{border-color:var(--crit);outline-color:var(--crit)}
+.hint{color:var(--ink2);font-size:12px;margin:3px 0 0}
+.err{color:var(--crit);font-size:12px;margin:3px 0 0}
+details>summary{cursor:pointer}
+.props h3{font-size:13px;margin:12px 0 6px;font-weight:600}
+.props .f{margin-bottom:7px}.props .u{width:66px}
+.pin{border:0;background:none;color:var(--accent);padding:2px;font-size:12px;cursor:pointer;width:38px;text-align:left}
+.pin:disabled{color:var(--ink2);cursor:default}
+
+/* ---------- KPIs and warnings ---------- */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:1100px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:11px 13px}
+.kpi .l{color:var(--ink2);font-size:12px}
+.kpi .v{font-size:24px;font-weight:650;line-height:1.25;margin:2px 0}
+.kpi .v small{font-size:13px;font-weight:500;color:var(--ink2)}
+.kpi .s{font-size:12px;color:var(--ink2)}
+#warnings{display:grid;gap:8px}
+.w{--c:var(--info);display:flex;gap:10px;padding:9px 12px;border-radius:8px;border:1px solid var(--c);
+  background:color-mix(in srgb,var(--c) 11%,var(--surface))}
+.w.crit{--c:var(--crit)}.w.warn{--c:var(--warn)}.w.good{--c:var(--good)}
+.w svg{flex:none;width:18px;height:18px;margin-top:1px}
+
+/* ---------- Schematic ---------- */
+.scroll{overflow-x:auto}
+#sch{display:block;width:100%;min-width:700px;height:auto}
+#sch text{fill:var(--ink);font-size:13px;text-anchor:middle}
+#sch .d{fill:var(--ink2);font-size:12px}
+#sch .t{font-size:20px;font-weight:650}
+#sch .box{fill:var(--raise);stroke:var(--axis);stroke-width:1.5}
+#sch .pipe{fill:none;stroke-width:6}
+#sch .cold{stroke:var(--cold)}#sch .hot{stroke:var(--hot)}
+#sch .flow{fill:none;stroke:var(--surface);stroke-width:2;stroke-dasharray:7 15;animation:run 1.1s linear infinite}
+#sch.stop .pri{animation:none;stroke:none}
+@keyframes run{to{stroke-dashoffset:-22}}
+@media (prefers-reduced-motion:reduce){#sch .flow{animation:none}}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--ink2);font-size:12px;margin-top:6px}
+.legend i{display:inline-block;width:18px;height:4px;vertical-align:middle;margin-right:6px}
+
+/* ---------- Charts and tables ---------- */
+.plot{position:relative}
+.plot svg{display:block;width:100%;height:270px}
+.plot text{fill:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums}
+.plot .pl{fill:var(--ink);font-weight:600;paint-order:stroke;stroke:var(--surface);stroke-width:4px}
+.tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--axis);border-radius:6px;
+  padding:6px 9px;font-size:12px;box-shadow:0 4px 12px rgba(0,0,0,.18);white-space:nowrap;top:0;left:0}
+.tip b{font-size:13px}.tip span{color:var(--ink2)}
+.sub{color:var(--ink2);font-size:12px;margin:-6px 0 8px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--ink2);font-weight:500;font-size:12px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.sec td{font-weight:650;padding-top:14px}
+td.fx{color:var(--ink2);font-size:12px}
+.tv{margin-top:8px;font-size:13px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>CDU Sizing Tool</h1>
+  <div class="seg" role="group" aria-label="Units">
+    <button data-unit="ip" title="°F, GPM, ft, PSI, BTU/hr, kW">IP: °F, GPM, PSI</button>
+    <button data-unit="si" title="°C, LPM, m, kPa, kW">SI: °C, LPM, kPa</button>
+  </div>
+  <button class="btn" id="theme">Dark mode</button>
+  <button class="btn" id="reset">Reset to Defaults</button>
+  <details class="menu" id="export"><summary class="btn">Export Design Summary</summary>
+    <div><button data-exp="csv">Download as CSV</button><button data-exp="json">Download as JSON</button></div>
+  </details>
+</header>
+
+<main>
+  <aside class="panel" id="inputs" aria-label="Inputs">
+    <section><h2>Thermal and IT load</h2><div id="g-thermal"></div></section>
+    <section><h2>Fluids</h2><div id="g-fluid"></div>
+      <details class="props" id="props"><summary>Override Fluid Properties</summary>
+        <p class="hint">Live values at each loop's mean temperature. Type a value to pin it; Auto returns it to the correlation.</p>
+        <div id="g-props"></div>
+      </details>
+    </section>
+    <section><h2>Secondary piping and hydraulics</h2><div id="g-pipe"></div>
+      <h2 style="margin-top:16px">Component pressure drops at design flow</h2><div id="g-comp"></div>
+      <p class="hint" id="compsum"></p>
+    </section>
+  </aside>
+
+  <div id="out">
+    <div class="kpis" id="kpis"></div>
+    <div id="warnings" aria-live="polite"></div>
+
+    <section class="panel"><h2>CDU loop schematic</h2>
+      <div class="scroll">
+      <svg id="sch" viewBox="0 18 960 336" role="img" aria-label="Facility water loop on the left, CDU with plate heat exchanger and pump in the centre, IT racks on the right">
+        <defs>
+          <pattern id="plates" width="10" height="18" patternUnits="userSpaceOnUse"><path d="M0 0L5 9L0 18M10 0L5 9L10 18" fill="none" stroke="var(--axis)" stroke-width="1.5"/></pattern>
+          <marker id="ac" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="16" markerHeight="16" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--cold)"/></marker>
+          <marker id="ah" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="16" markerHeight="16" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--hot)"/></marker>
+        </defs>
+        <rect x="322" y="28" width="326" height="318" rx="10" fill="none" stroke="var(--axis)" stroke-width="1.5" stroke-dasharray="6 5"/>
+        <text x="485" y="50" font-weight="600" id="s-cdu"></text>
+        <!-- pipes: arrow marker sits at the mid vertex of each run -->
+        <path class="pipe hot"  d="M400 135H240H142" marker-mid="url(#ah)"/><path class="flow pri" d="M400 135H142"/>
+        <path class="pipe cold" d="M142 250H240H400" marker-mid="url(#ac)"/><path class="flow pri" d="M142 250H400"/>
+        <path class="pipe hot"  d="M812 135H728H470" marker-mid="url(#ah)"/><path class="flow" d="M812 135H470"/>
+        <path class="pipe cold" d="M470 250H728H812" marker-mid="url(#ac)"/><path class="flow" d="M470 250H812"/>
+        <!-- facility plant -->
+        <rect class="box" x="16" y="95" width="126" height="195" rx="8"/>
+        <text x="79" y="180" font-weight="600">Facility water</text><text class="d" x="79" y="198">(FWS)</text><text class="d" x="79" y="222" id="s-pf"></text>
+        <!-- plate heat exchanger -->
+        <rect x="400" y="105" width="70" height="175" rx="4" fill="var(--raise)"/><rect id="s-hx" x="400" y="105" width="70" height="175" rx="4" fill="url(#plates)" stroke="var(--axis)" stroke-width="2"/>
+        <text x="435" y="76" class="d">Plate heat exchanger</text><text x="435" y="95" id="s-he"></text>
+        <text x="435" y="300" id="s-ce"></text><text x="435" y="322" font-weight="600" id="s-q"></text>
+        <!-- pump -->
+        <circle class="box" cx="578" cy="250" r="23"/><path d="M569 237L593 250L569 263z" fill="var(--ink2)"/>
+        <text x="578" y="215" class="d">Pump</text><text x="578" y="300" id="s-dp"></text><text x="578" y="318" class="d" id="s-pw"></text>
+        <!-- racks -->
+        <g><rect class="box" x="812" y="80" width="132" height="220" rx="8"/>
+          <g fill="var(--axis)"><rect x="826" y="94" width="29" height="118" rx="2"/><rect x="863" y="94" width="29" height="118" rx="2"/><rect x="900" y="94" width="29" height="118" rx="2"/></g>
+          <g stroke="var(--raise)" stroke-width="2"><path d="M826 108h103M826 122h103M826 136h103M826 150h103M826 164h103M826 178h103M826 192h103"/></g></g>
+        <text x="878" y="235" font-weight="600">IT racks</text><text x="878" y="256" id="s-it"></text><text class="d" x="878" y="275" id="s-sf"></text>
+        <!-- stream labels -->
+        <text class="d" x="235" y="88">FWS return</text><text class="t" x="235" y="114" id="s-t1"></text><text x="235" y="160" id="s-f1"></text><text class="d" x="235" y="176" id="s-g1"></text>
+        <text class="d" x="235" y="205">FWS supply</text><text class="t" x="235" y="230" id="s-t2"></text><text x="235" y="275" id="s-f2"></text><text class="d" x="235" y="291" id="s-g2"></text>
+        <text class="d" x="730" y="88">Secondary return</text><text class="t" x="730" y="114" id="s-t3"></text><text x="730" y="160" id="s-f3"></text><text class="d" x="730" y="176" id="s-g3"></text>
+        <text class="d" x="730" y="205">Secondary supply</text><text class="t" x="730" y="230" id="s-t4"></text><text x="730" y="275" id="s-f4"></text><text class="d" x="730" y="291" id="s-g4"></text>
+      </svg></div>
+      <div class="legend"><span><i style="background:var(--cold)"></i>Supply (cold)</span><span><i style="background:var(--hot)"></i>Return (hot)</span></div>
+    </section>
+
+    <div class="charts">
+      <section class="panel"><h2>System curve</h2><p class="sub" id="c1sub"></p><div class="plot" id="c1"></div>
+        <details class="tv"><summary>Show data table</summary><div class="scroll" id="c1t"></div></details></section>
+      <section class="panel"><h2>Flow needed at each loop ΔT</h2><p class="sub" id="c2sub"></p><div class="plot" id="c2"></div>
+        <details class="tv"><summary>Show data table</summary><div class="scroll" id="c2t"></div></details></section>
+    </div>
+
+    <section class="panel"><h2>Calculation detail</h2><div class="scroll" id="detail"></div></section>
+  </div>
+</main>
+
+<!-- =====================================================================
+     PART 1: CALCULATION ENGINE. Pure functions, no DOM access.
+     All internal units: °C, kW, kg/s, m³/s, m, m/s, kPa, kg/m³, J/kg·K, Pa·s
+     ===================================================================== -->
+<script id="engine">
+"use strict";
+const G = 9.80665;                       // m/s²
+
+/* ---------- Fluid property correlations; T in °C ---------- */
+// Water density: Kell (1975). kg/m³, 0-100 °C at 1 atm.
+const waterRho = T => (999.83952 + 16.945176*T - 7.9870401e-3*T**2 - 46.170461e-6*T**3
+                     + 105.56302e-9*T**4 - 280.54253e-12*T**5) / (1 + 16.879850e-3*T);
+// Water specific heat: polynomial fit, 0-100 °C. J/kg·K
+const waterCp  = T => 1000*(4.2174356 - 0.0056181625*T + 0.0012992528*T**1.5
+                     - 0.00011535353*T**2 + 4.14964e-6*T**2.5);
+// Water dynamic viscosity: Kestin et al. (1978), referenced to 1.002 mPa·s at 20 °C. Pa·s
+const waterMu  = T => 1.002e-3 * 10**(((20-T)/(T+96)) * (1.2364 - 1.37e-3*(20-T) + 5.7e-6*(20-T)**2));
+
+// Propylene glycol / water by VOLUME. Cubics in θ = T - 32.5 °C, obtained by evaluating the
+// CoolProp "APG" (ASHRAE Handbook) 2-D polynomials at x = 0.25 and x = 0.30.
+//   rho = Σ a_i θ^i     cp = Σ b_i θ^i     mu = exp(Σ c_i θ^i)
+const cubic = (c, T) => { const t = T - 32.5; return c[0] + t*(c[1] + t*(c[2] + t*c[3])); };
+const pg = (a, b, c) => ({ rho: T => cubic(a,T), cp: T => cubic(b,T), mu: T => Math.exp(cubic(c,T)) });
+
+const FLUIDS = {
+  water: { name: "Treated Water (100%)", rho: waterRho, cp: waterCp, mu: waterMu },
+  pg25:  { name: "PG25 (25% Propylene Glycol / Water)",
+           ...pg([1018.236, -0.4825965, -0.002537255, -2.775771e-9],
+                 [3943.720,  2.468062,   5.969109e-6,  5.646030e-8],
+                 [-6.393651, -0.02831088, 2.094397e-4, -1.001816e-6]) },
+  pg30:  { name: "PG30 (30% Propylene Glycol / Water)",
+           ...pg([1022.382, -0.5092749, -0.002554698, -4.818759e-9],
+                 [3882.232,  2.747472,   3.633972e-5, -2.757164e-7],
+                 [-6.208485, -0.03072816, 2.303537e-4, -1.086869e-6]) },
+  // REPRESENTATIVE 2 cSt PAO only. Replace with the supplier datasheet through the override fields.
+  // Viscosity: Walther form log10(log10(ν+0.7)) = A - B·log10(T_K), through 5.1 cSt @ 40 °C and 1.7 cSt @ 100 °C.
+  pao:   { name: "Dielectric / PAO (customizable)",
+           rho: T => 798 - 0.70*(T - 15.6),
+           cp:  T => 2040 + 4.1*T,
+           mu(T) {
+             const w = v => Math.log10(Math.log10(v + 0.7)), x1 = Math.log10(313.15), x2 = Math.log10(373.15);
+             const B = (w(5.1) - w(1.7)) / (x2 - x1), A = w(5.1) + B*x1;
+             const nu = 10**(10**(A - B*Math.log10(T + 273.15))) - 0.7;     // cSt = mm²/s
+             return nu * 1e-6 * this.rho(T);
+           } },
+};
+// Properties at T, with any user-pinned values taking priority.
+function fluidProps(key, T, pins = {}) {
+  const f = FLUIDS[key];
+  return { rho: pins.rho ?? f.rho(T), cp: pins.cp ?? f.cp(T), mu: pins.mu ?? f.mu(T) };
+}
+
+/* ---------- Pipe data ---------- */
+// ASME B36.10M Schedule 40: outside diameter and wall, inches
+const PIPES = {
+  "1.5": { dn: 40,  od: 1.900, wall: 0.145 }, "2": { dn: 50,  od: 2.375, wall: 0.154 },
+  "2.5": { dn: 65,  od: 2.875, wall: 0.203 }, "3": { dn: 80,  od: 3.500, wall: 0.216 },
+  "4":   { dn: 100, od: 4.500, wall: 0.237 }, "6": { dn: 150, od: 6.625, wall: 0.280 },
+  "8":   { dn: 200, od: 8.625, wall: 0.322 },
+};
+const pipeID = nps => (PIPES[nps].od - 2*PIPES[nps].wall) * 0.0254;      // m
+const MATERIALS = {                                                      // absolute roughness, m
+  ss: { name: "Stainless Steel", eps: 0.015e-3 },
+  cu: { name: "Copper",          eps: 0.0015e-3 },
+  cs: { name: "Carbon Steel",    eps: 0.045e-3 },
+};
+
+/* ---------- Hydraulics ---------- */
+// Swamee-Jain explicit approximation of Colebrook-White (Darcy friction factor)
+const swameeJain = (Re, rel) => 0.25 / Math.log10(rel/3.7 + 5.74/Re**0.9)**2;
+// Laminar: 64/Re. Turbulent: Swamee-Jain. 2300-4000: linear blend, so ΔP has no step.
+function frictionFactor(Re, rel) {
+  if (Re < 2300)  return 64/Re;
+  if (Re >= 4000) return swameeJain(Re, rel);
+  const w = (Re - 2300)/1700;
+  return (1-w)*64/2300 + w*swameeJain(4000, rel);
+}
+// Darcy-Weisbach for a volumetric flow V (m³/s) in one pipe
+function pipeLoss(V, D, L, eps, p) {
+  const v  = V / (Math.PI*D*D/4);
+  const Re = p.rho*v*D/p.mu;
+  const f  = frictionFactor(Re, eps/D);
+  return { v, Re, f, dp: f*(L/D)*p.rho*v*v/2/1000 };                     // dp in kPa
+}
+
+/* ---------- Heat exchanger ---------- */
+const lmtd = (a, b) => (a <= 0 || b <= 0) ? null : Math.abs(a-b) < 1e-9 ? a : (a-b)/Math.log(a/b);
+
+/* ---------- Full design solve ---------- */
+function solve(s) {
+  const r = {};
+  // CDU count and load split: the N active units carry the full load, standby units carry none
+  r.standby   = s.red === "2N" ? s.n : +s.red;
+  r.installed = s.n + r.standby;
+  r.qCdu      = s.load / s.n;                                            // kW per active CDU
+  r.qAllRun   = s.load / r.installed;                                    // kW if every installed CDU shares
+
+  // Secondary loop: Q = m·cp·ΔT
+  r.tss = s.tss;  r.tsr = s.tss + s.dts;
+  r.tsm = (r.tss + r.tsr)/2;
+  r.sec = fluidProps(s.sf, r.tsm, s.pins.s);
+  r.ms  = s.load*1000 / (r.sec.cp*s.dts);                                // kg/s, total
+  r.vs  = r.ms / r.sec.rho;                                              // m³/s, total
+  r.vsCdu = r.vs / s.n;
+
+  // Primary loop: approach is applied at the hot end of a counterflow exchanger, T_ret = T_sec,ret - approach
+  r.tps = s.tps;  r.tpr = r.tsr - s.app;
+  r.dtp = r.tpr - r.tps;
+  r.tpm = (r.tps + r.tpr)/2;
+  r.pri = fluidProps(s.pf, r.tpm, s.pins.p);
+  r.priOK = r.dtp > 1e-9;                                                // FWS must warm up, or no flow can carry Q
+  r.mp    = r.priOK ? s.load*1000 / (r.pri.cp*r.dtp) : null;
+  r.vp    = r.priOK ? r.mp / r.pri.rho : null;
+  r.vpCdu = r.priOK ? r.vp / s.n : null;
+
+  // Heat balance recomputed from volumetric flow, kW
+  r.qSec = r.vs*r.sec.rho*r.sec.cp*(r.tsr - r.tss)/1000;
+  r.qPri = r.priOK ? r.vp*r.pri.rho*r.pri.cp*(r.tpr - r.tps)/1000 : null;
+
+  // Exchanger terminal differences, LMTD, UA, effectiveness
+  r.hotEnd  = r.tsr - r.tpr;                                             // equals the approach input
+  r.coldEnd = r.tss - r.tps;
+  r.lmtd = r.priOK ? lmtd(r.hotEnd, r.coldEnd) : null;
+  r.uaCdu = r.lmtd ? r.qCdu / r.lmtd : null;                             // kW/K
+  r.eff   = r.lmtd ? Math.max(s.dts, r.dtp) / (r.tsr - r.tps) : null;    // larger ΔT is on the Cmin side
+  r.pinchFail = s.tps >= s.tss - s.app - 1e-9;
+
+  // Hydraulics, secondary loop
+  r.D    = pipeID(s.nps);
+  r.eps  = MATERIALS[s.mat].eps;
+  r.L    = s.len * (s.lenBasis === "oneway" ? 2 : 1);                    // supply + return
+  r.vPipe = s.pipeBasis === "total" ? r.vs : r.vsCdu;
+  const h = pipeLoss(r.vPipe, r.D, r.L, r.eps, r.sec);
+  r.v = h.v; r.Re = h.Re; r.f = h.f; r.dpPipe = h.dp;
+  r.regime = r.Re < 2300 ? "Laminar" : r.Re < 4000 ? "Transitional" : "Turbulent";
+  r.dpComp  = s.kCdu + s.kQd + s.kCp + s.kMan;
+  r.dpTotal = r.dpPipe + r.dpComp;
+  r.head    = r.dpTotal*1000 / (r.sec.rho*G);                            // m of fluid
+
+  // Pump power per active CDU, kW = m³/s · kPa
+  r.pHyd   = r.vsCdu * r.dpTotal;
+  r.pShaft = r.pHyd / (s.eta/100);
+  r.pShaftAll = r.pShaft * s.n;
+  return r;
+}
+
+// System curve: ΔP = ΔP_design·(V/V_design)². `full` re-solves f at each flow for comparison.
+function systemCurve(r, k) {
+  return { k, V: r.vPipe*k, dp: r.dpTotal*k*k,
+           full: pipeLoss(r.vPipe*k, r.D, r.L, r.eps, r.sec).dp + r.dpComp*k*k };
+}
+// Total secondary flow at another ΔT, same load and supply temperature (properties follow the new mean temp)
+function flowAtDT(s, dt) {
+  const p = fluidProps(s.sf, s.tss + dt/2, s.pins.s);
+  return s.load*1000 / (p.cp*dt*p.rho);
+}
+
+/* ---------- Engineering checks ---------- */
+// fmt(kind, value) supplies unit-aware text, so thresholds stay in SI here.
+function checks(s, r, fmt) {
+  const w = [], add = (lv, title, text) => w.push({ lv, title, text });
+  if (r.pinchFail) {
+    if (r.coldEnd <= 0) add("crit", "Heat transfer is physically impossible.",
+      `FWS supply (${fmt("temp",r.tps)}) is not colder than secondary supply (${fmt("temp",r.tss)}).`);
+    else add("crit", "Insufficient driving force at the pinch point.",
+      `FWS supply is ${fmt("temp",r.tps)}. With a ${fmt("dtemp",s.app)} approach it must be below ${fmt("temp",s.tss - s.app)}. Lower the FWS supply, raise the secondary supply, or specify a tighter approach.`);
+    add("crit", r.priOK ? "FWS results are not a valid design." : "FWS flow cannot be calculated.",
+      r.priOK ? "FWS flow and exchanger figures are shown for reference only until the pinch point is fixed."
+              : "The approach leaves no FWS temperature rise to carry the heat.");
+  }
+  if (r.v > 3.0)      add("crit", "Pipe velocity is too high.", `${fmt("vel",r.v)} exceeds ${fmt("vel",3.0)}: erosion and noise risk. Use a larger pipe or a higher ΔT.`);
+  else if (r.v > 2.4) add("warn", "Pipe velocity is high.", `${fmt("vel",r.v)} exceeds ${fmt("vel",2.4)}: possible erosion and noise.`);
+  else if (r.v < 0.6) add("info", "Pipe velocity is low.", `${fmt("vel",r.v)} is below ${fmt("vel",0.6)}: air may not purge from the loop.`);
+  if (r.Re < 2300)      add("warn", "Flow is laminar.", `Re is ${Math.round(r.Re).toLocaleString("en-US")}, below 2,300. Friction uses f = 64/Re.`);
+  else if (r.Re < 4000) add("info", "Flow is transitional.", `Re is ${Math.round(r.Re).toLocaleString("en-US")}. Friction is uncertain between 2,300 and 4,000.`);
+  if (r.standby === 0)  add("info", "No standby CDU.", "N+0 cannot carry the full load with one CDU out of service.");
+  if (!w.some(x => x.lv === "crit" || x.lv === "warn"))
+    w.unshift({ lv: "good", title: "Pinch point, velocity and flow regime checks pass.", text: "" });
+  return w;
+}
+</script>
+
+<!-- =====================================================================
+     PART 2: USER INTERFACE. State is always held in SI; units convert at display only.
+     ===================================================================== -->
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+/* ---------- Units: [label, SI→display factor, decimals, offset] ---------- */
+const UNITS = {
+  kw:    { si:["kW",1,0],         ip:["kW",1,0] },
+  heat:  { si:["kW",1,1],         ip:["BTU/hr",3412.142,0] },
+  temp:  { si:["°C",1,1],         ip:["°F",1.8,1,32] },
+  dtemp: { si:["°C",1,1],         ip:["°F",1.8,1] },
+  len:   { si:["m",1,1],          ip:["ft",3.280840,1] },
+  dia:   { si:["mm",1000,2],      ip:["in",39.37008,3] },
+  rough: { si:["mm",1000,4],      ip:["in",39.37008,6] },
+  press: { si:["kPa",1,1],        ip:["PSI",0.1450377,2] },
+  flow:  { si:["LPM",60000,1],    ip:["GPM",15850.323,1] },
+  mass:  { si:["kg/s",1,3],       ip:["lb/s",2.204623,3] },
+  vel:   { si:["m/s",1,2],        ip:["ft/s",3.280840,2] },
+  rho:   { si:["kg/m³",1,1],      ip:["lb/ft³",0.06242796,2] },
+  cp:    { si:["kJ/kg·K",1e-3,3], ip:["BTU/lb·°F",1/4186.8,4] },
+  mu:    { si:["mPa·s",1000,3],   ip:["cP",1000,3] },
+  pump:  { si:["kW",1,2],         ip:["hp",1.341022,2] },
+  ua:    { si:["kW/K",1,1],       ip:["BTU/hr·°F",1895.634,0] },
+  pct:   { si:["%",1,1],          ip:["%",1,1] },
+  count: { si:["",1,0],           ip:["",1,0] },
+  f:     { si:["",1,5],           ip:["",1,5] },
+  text:  { si:["",1,0],           ip:["",1,0] },
+};
+let unit = "si";
+const conv   = (k, x, u=unit) => { const c = UNITS[k][u]; return x*c[1] + (c[3]||0); };
+const unconv = (k, x) => { const c = UNITS[k][unit]; return (x - (c[3]||0))/c[1]; };
+const label  = (k, u=unit) => UNITS[k][u][0];
+const num = (k, x, d) => x == null || !isFinite(x) ? "n/a" :
+  conv(k,x).toLocaleString("en-US", { minimumFractionDigits: d ?? UNITS[k][unit][2], maximumFractionDigits: d ?? UNITS[k][unit][2] });
+const fmt = (k, x, d) => x == null || !isFinite(x) ? "n/a" : (num(k,x,d) + " " + label(k)).trim();
+
+/* ---------- Input definitions; min/max/step in SI, ips = slider step in IP ---------- */
+const FIELDS = [
+  { g:"thermal", id:"load", label:"Total IT rack load", k:"kw", min:50, max:5000, step:10 },
+  { g:"thermal", id:"n",    label:"Active CDUs (N)", k:"count", min:1, max:20, step:1, int:true },
+  { g:"thermal", id:"red",  label:"Redundancy", opts:{ "0":"N+0 (no standby)", "1":"N+1", "2":"N+2", "2N":"2N" }, hint:"redhint" },
+  { g:"thermal", id:"tss",  label:"Secondary supply temp", k:"temp", min:15, max:60, step:.5, ips:.5 },
+  { g:"thermal", id:"dts",  label:"Secondary loop ΔT", k:"dtemp", min:3, max:25, step:.5, ips:.5 },
+  { g:"thermal", id:"tps",  label:"FWS supply temp", k:"temp", min:5, max:50, step:.5, ips:.5 },
+  { g:"thermal", id:"app",  label:"Heat exchanger approach", k:"dtemp", min:1, max:15, step:.5, ips:.5, note:"FWS return = secondary return − approach" },
+  { g:"fluid", id:"sf", label:"Secondary coolant", opts:Object.fromEntries(Object.entries(FLUIDS).map(([k,f]) => [k,f.name])) },
+  { g:"fluid", id:"pf", label:"Primary (FWS) coolant", opts:{ water:"Water", pg25:"PG25", pg30:"PG30" } },
+  { g:"pipe", id:"nps", label:"Nominal pipe size, Schedule 40", opts:Object.fromEntries(Object.entries(PIPES).map(([k,p]) => [k, `NPS ${k}" / DN ${p.dn}`])), order:Object.keys(PIPES).sort((a,b)=>a-b) },
+  { g:"pipe", id:"mat", label:"Pipe material", opts:Object.fromEntries(Object.entries(MATERIALS).map(([k,m]) => [k, `${m.name} (ε = ${+(m.eps*1000).toFixed(4)} mm)`])) },
+  { g:"pipe", id:"pipeBasis", label:"Flow carried by this pipe", opts:{ cdu:"One CDU's flow (separate loops)", total:"Total flow (common header)" } },
+  { g:"pipe", id:"len", label:"Equivalent pipe length", k:"len", min:1, max:500, step:1, ips:5 },
+  { g:"pipe", id:"lenBasis", label:"Length entered is", opts:{ loop:"Total loop (supply + return)", oneway:"One-way (doubled for the loop)" } },
+  { g:"pipe", id:"eta", label:"Pump efficiency", k:"pct", min:20, max:90, step:1 },
+  { g:"comp", id:"kCdu", label:"CDU internal", k:"press", min:0, max:300, step:1, ips:.1 },
+  { g:"comp", id:"kQd",  label:"Quick disconnects", k:"press", min:0, max:300, step:1, ips:.1 },
+  { g:"comp", id:"kCp",  label:"Cold plates", k:"press", min:0, max:300, step:1, ips:.1 },
+  { g:"comp", id:"kMan", label:"Manifold", k:"press", min:0, max:300, step:1, ips:.1 },
+];
+const PROPS = [ { p:"rho", label:"Density ρ", min:300, max:2500 }, { p:"cp", label:"Specific heat Cp", min:500, max:6000 }, { p:"mu", label:"Viscosity μ", min:1e-4, max:1 } ];
+const DEFAULTS = () => ({ load:1000, n:2, red:"1", tss:32, dts:10, tps:25, app:5, sf:"pg25", pf:"water",
+  nps:"4", mat:"ss", pipeBasis:"cdu", len:60, lenBasis:"loop", eta:65, kCdu:60, kQd:20, kCp:50, kMan:20, pins:{ s:{}, p:{} } });
+let S = DEFAULTS(), R;
+
+const plain = (k, x) => String(+conv(k,x).toFixed(UNITS[k][unit][2]));       // for number boxes: no thousands separators
+const rangeText = d => `Enter ${plain(d.k,d.min)} to ${plain(d.k,d.max)} ${label(d.k)}`.trim();
+
+/* ---------- Build the input panel ---------- */
+for (const d of FIELDS) {
+  const el = document.createElement("div"); el.className = "f";
+  if (d.opts) {
+    el.innerHTML = `<label for="${d.id}">${d.label}</label><select id="${d.id}">` +
+      (d.order || Object.keys(d.opts)).map(k => `<option value="${k}"></option>`).join("") + `</select>` + (d.hint ? `<p class="hint" id="${d.hint}"></p>` : "");
+    el.querySelectorAll("option").forEach(o => o.textContent = d.opts[o.value]);
+    el.querySelector("select").onchange = e => {
+      S[d.id] = e.target.value;
+      if (d.id === "sf") { S.pins.s = {}; if (S.sf === "pao") $("props").open = true; }   // pinned values belong to the old fluid
+      if (d.id === "pf") S.pins.p = {};
+      update();
+    };
+  } else {
+    el.innerHTML = `<div class="top"><label for="${d.id}">${d.label}</label><input type="number" id="${d.id}" step="any"><span class="u" id="${d.id}-u"></span></div>
+      <input type="range" id="${d.id}-r" aria-label="${d.label} slider"><p class="err" id="${d.id}-e" hidden></p>` + (d.note ? `<p class="hint">${d.note}</p>` : "");
+    bindNumber(el.querySelector("input[type=number]"), el.querySelector(".err"), d, v => S[d.id] = v, () => S[d.id]);
+    el.querySelector("input[type=range]").oninput = e => {
+      S[d.id] = clamp(unconv(d.k, +e.target.value), d); showErr($(d.id), $(d.id+"-e"), ""); update();
+    };
+  }
+  $("g-"+d.g).append(el);
+}
+for (const [loop, title] of [["s","Secondary coolant"],["p","Primary (FWS) coolant"]]) {
+  const h = document.createElement("h3"); h.id = "ph-"+loop; h.textContent = title; $("g-props").append(h);
+  for (const q of PROPS) {
+    const id = `pin-${loop}-${q.p}`, el = document.createElement("div"); el.className = "f";
+    el.innerHTML = `<div class="top"><label for="${id}">${q.label}</label><input type="number" step="any" id="${id}"><span class="u" id="${id}-u"></span><button class="pin" id="${id}-b" aria-label="Return ${q.label} to automatic">Auto</button></div><p class="err" hidden></p>`;
+    $("g-props").append(el);
+    const err = el.querySelector(".err");
+    bindNumber($(id), err, { ...q, k:q.p }, v => S.pins[loop][q.p] = v, () => R[loop === "s" ? "sec" : "pri"][q.p]);
+    $(id+"-b").onclick = () => { delete S.pins[loop][q.p]; showErr($(id), err, ""); update(); };
+  }
+}
+function clamp(v, d) { v = Math.min(d.max, Math.max(d.min, v)); return d.int ? Math.round(v) : v; }
+function showErr(inp, err, msg) { inp.classList.toggle("bad", !!msg); inp.setAttribute("aria-invalid", !!msg); err.textContent = msg; err.hidden = !msg; }
+// Typing updates live while the value is valid. Leaving the box clamps to the limits (or restores the last value if empty).
+function bindNumber(inp, err, d, set, get) {
+  const parse = () => inp.value.trim() === "" ? NaN : unconv(d.k, +inp.value);
+  const eps = (d.max - d.min)*1e-6 + 0.5*10**-UNITS[d.k].si[2]/UNITS[d.k].si[1]*0.2;    // tolerate display rounding at a limit
+  inp.oninput = () => {
+    const v = parse(), ok = isFinite(v) && v >= d.min-eps && v <= d.max+eps && (!d.int || Number.isInteger(v));
+    showErr(inp, err, ok ? "" : d.int ? rangeText(d) + " (whole number)" : rangeText(d));
+    if (ok) { set(clamp(v,d)); update(); }
+  };
+  inp.onchange = () => {
+    const v = parse(); if (isFinite(v)) set(clamp(v,d));
+    showErr(inp, err, ""); update(); inp.value = plain(d.k, get());
+  };
+}
+
+/* ---------- Rows shared by the detail table and both exports ---------- */
+function resultRows(s, r) {
+  const o = [], sec = (name, rows) => rows.forEach(x => o.push({ sec:name, label:x[0], k:x[1], v:x[2], fx:x[3]||"" }));
+  sec("Heat balance", [
+    ["IT load","heat",s.load], ["Load per active CDU","heat",r.qCdu,"Q / N"],
+    ["Load per CDU if all installed units run","heat",r.qAllRun,"Q / installed CDUs"],
+    ["Secondary heat pickup","heat",r.qSec,"ρ·V̇·Cp·ΔT"], ["Primary heat rejection","heat",r.qPri,"ρ·V̇·Cp·ΔT"],
+    ["Primary minus secondary","heat",r.qPri == null ? null : Math.abs(r.qPri-r.qSec) < 1e-6 ? 0 : r.qPri-r.qSec,"must be 0"],
+    ["CDUs active","count",s.n], ["CDUs installed","count",r.installed,"N + standby"]]);
+  sec("Secondary loop", [
+    ["Supply temperature","temp",r.tss], ["Return temperature","temp",r.tsr,"supply + ΔT"],
+    ["Mass flow, total","mass",r.ms,"Q / (Cp·ΔT)"], ["Flow, total","flow",r.vs,"ṁ / ρ"], ["Flow per CDU","flow",r.vsCdu,"total / N"],
+    ["Density","rho",r.sec.rho,"at mean temperature"], ["Specific heat","cp",r.sec.cp,"at mean temperature"], ["Dynamic viscosity","mu",r.sec.mu,"at mean temperature"]]);
+  sec("Primary (FWS) loop", [
+    ["Supply temperature","temp",r.tps], ["Return temperature","temp",r.tpr,"secondary return − approach"], ["Temperature rise","dtemp",r.dtp,"return − supply"],
+    ["Mass flow, total","mass",r.mp,"Q / (Cp·ΔT)"], ["Flow, total","flow",r.vp,"ṁ / ρ"], ["Flow per CDU","flow",r.vpCdu,"total / N"],
+    ["Density","rho",r.pri.rho,"at mean temperature"], ["Specific heat","cp",r.pri.cp,"at mean temperature"], ["Dynamic viscosity","mu",r.pri.mu,"at mean temperature"]]);
+  sec("Heat exchanger (counterflow)", [
+    ["Hot-end difference (approach)","dtemp",r.hotEnd,"secondary return − FWS return"], ["Cold-end difference","dtemp",r.coldEnd,"secondary supply − FWS supply"],
+    ["LMTD","dtemp",r.lmtd,"(ΔT₁−ΔT₂) / ln(ΔT₁/ΔT₂)"], ["Required UA per CDU","ua",r.uaCdu,"Q / LMTD"], ["Effectiveness","pct",r.eff == null ? null : r.eff*100,"larger ΔT / (T sec return − T FWS supply)"]]);
+  sec("Hydraulics (secondary pipe)", [
+    ["Pipe inner diameter","dia",r.D,"OD − 2·wall"], ["Pipe roughness","rough",r.eps], ["Loop length used","len",r.L], ["Flow in pipe","flow",r.vPipe],
+    ["Velocity","vel",r.v,"V̇ / (πD²/4)"], ["Reynolds number","count",r.Re,"ρvD / μ"], ["Flow regime","text",r.regime,"2,300 and 4,000 limits"],
+    ["Friction factor (Darcy)","f",r.f, r.Re >= 4000 ? "Swamee-Jain" : r.Re < 2300 ? "64 / Re" : "laminar-turbulent blend"],
+    ["Pipe friction loss","press",r.dpPipe,"f·(L/D)·ρv²/2"], ["Component losses","press",r.dpComp,"sum of four inputs"],
+    ["Total system ΔP","press",r.dpTotal,"pipe + components"], ["Pump head","len",r.head,"ΔP / (ρg)"]]);
+  sec("Pump", [
+    ["Hydraulic power per CDU","pump",r.pHyd,"V̇ per CDU · ΔP"], ["Shaft power per CDU","pump",r.pShaft,"hydraulic / efficiency"], ["Shaft power, all active CDUs","pump",r.pShaftAll,"× N"]]);
+  return o;
+}
+const cell = x => x.k === "text" ? x.v : fmt(x.k, x.v, x.k === "len" ? 2 : undefined);
+
+/* ---------- Main refresh ---------- */
+function update() {
+  R = solve(S);
+  const r = R, act = document.activeElement;
+  // Inputs
+  for (const d of FIELDS) {
+    if (d.opts) { $(d.id).value = S[d.id]; continue; }
+    if (act !== $(d.id)) $(d.id).value = plain(d.k, S[d.id]);
+    $(d.id+"-u").textContent = label(d.k);
+    const sl = $(d.id+"-r"), st = unit === "ip" && d.ips || d.step;
+    sl.step = st; sl.min = Math.ceil(conv(d.k,d.min)/st - 1e-9)*st; sl.max = Math.floor(conv(d.k,d.max)/st + 1e-9)*st;
+    if (act !== sl) sl.value = conv(d.k, S[d.id]);
+  }
+  for (const [loop, p] of [["s",r.sec],["p",r.pri]]) for (const q of PROPS) {
+    const id = `pin-${loop}-${q.p}`, pinned = S.pins[loop][q.p] != null;
+    if (act !== $(id)) $(id).value = plain(q.p, p[q.p]);
+    $(id+"-u").textContent = label(q.p); $(id+"-b").disabled = !pinned;
+    $(id).style.fontWeight = pinned ? 650 : "";
+  }
+  $("ph-s").textContent = `Secondary: ${S.sf === "pao" ? "Dielectric / PAO" : S.sf === "water" ? "Treated water" : S.sf.toUpperCase()} at ${fmt("temp",r.tsm)}`;
+  $("ph-p").textContent = `Primary (FWS): ${S.pf === "water" ? "Water" : S.pf.toUpperCase()} at ${fmt("temp",r.tpm)}`;
+  $("redhint").textContent = `${r.installed} CDUs installed, ${S.n} active, ${r.standby} standby`;
+  $("compsum").textContent = `Component total: ${fmt("press",r.dpComp)}`;
+
+  // KPI cards
+  const kpi = (l, k, v, s, d) => `<div class="kpi"><div class="l">${l}</div><div class="v">${num(k,v,d)} <small>${v == null ? "" : label(k)}</small></div><div class="s">${s}</div></div>`;
+  const load = unit === "ip" ? `${num("heat",r.qCdu)} BTU/hr` : `${r.installed} installed, ${S.n} active`;
+  $("kpis").innerHTML =
+    kpi("Load per active CDU","kw",r.qCdu, load, 1) +
+    kpi("Primary heat rejection","kw",r.qPri, r.priOK && Math.abs(r.qPri-r.qSec) < 1e-6*r.qSec ? "balances the secondary load" : "does not balance the secondary load", 1) +
+    kpi("Secondary flow per CDU","flow",r.vsCdu, `${fmt("flow",r.vs)} total`) +
+    kpi("FWS flow per CDU","flow",r.vpCdu, r.priOK ? `${fmt("flow",r.vp)} total` : "no valid flow") +
+    kpi("FWS return temp","temp",r.tpr, r.priOK ? `${fmt("dtemp",r.dtp)} rise from supply` : "not above FWS supply") +
+    kpi("Pipe velocity","vel",r.v, `${r.regime}, Re ${num("count",r.Re)}`) +
+    kpi("Total system ΔP","press",r.dpTotal, `Pipe ${num("press",r.dpPipe)} + components ${num("press",r.dpComp)}`) +
+    kpi("Pump shaft power per CDU","kw",r.pShaft, `${num("kw",r.pHyd,2)} kW hydraulic` + (unit === "ip" ? `, ${fmt("pump",r.pShaft)} shaft` : ""), 2);
+
+  // Warnings
+  const icon = { crit:'<circle cx="9" cy="9" r="8" fill="var(--c)"/><path d="M6 6l6 6M12 6l-6 6" stroke="#fff" stroke-width="2"/>',
+    warn:'<path d="M9 1.5L17 16H1z" fill="var(--c)"/><path d="M9 6.5v5M9 13v1.6" stroke="#0b0b0b" stroke-width="1.8"/>',
+    info:'<circle cx="9" cy="9" r="8" fill="var(--c)"/><path d="M9 8v5M9 4.6v1.8" stroke="#fff" stroke-width="2"/>',
+    good:'<circle cx="9" cy="9" r="8" fill="var(--c)"/><path d="M5 9.3l2.8 2.8L13 6.6" stroke="#fff" stroke-width="2" fill="none"/>' };
+  const names = { crit:"Critical", warn:"Caution", info:"Note", good:"OK" };
+  const html = checks(S, r, fmt).map(w => `<div class="w ${w.lv}"><svg viewBox="0 0 18 18" role="img" aria-label="${names[w.lv]}">${icon[w.lv]}</svg><div><b>${w.title}</b> ${w.text}</div></div>`).join("");
+  if ($("warnings").innerHTML !== html) $("warnings").innerHTML = html;
+
+  drawSchematic(r); drawCharts(r);
+
+  // Detail table
+  let last = "";
+  $("detail").innerHTML = "<table><thead><tr><th>Quantity</th><th class=n>Value</th><th>Basis</th></tr></thead><tbody>" +
+    resultRows(S, r).map(x => (x.sec !== last ? `<tr class="sec"><td colspan="3">${last = x.sec}</td></tr>` : "") +
+      `<tr><td>${x.label}</td><td class="n">${cell(x)}</td><td class="fx">${x.fx}</td></tr>`).join("") + "</tbody></table>";
+}
+
+/* ---------- Schematic ---------- */
+function drawSchematic(r) {
+  const t = (id, x) => $("s-"+id).textContent = x;
+  t("cdu", S.n === 1 ? "CDU (1 active)" : `CDU (each of ${S.n} active)`);
+  t("t1", fmt("temp",r.tpr)); t("t2", fmt("temp",r.tps)); t("t3", fmt("temp",r.tsr)); t("t4", fmt("temp",r.tss));
+  for (const [a, v, tot] of [["1",r.vpCdu,r.vp],["2",r.vpCdu,r.vp],["3",r.vsCdu,r.vs],["4",r.vsCdu,r.vs]]) {
+    t("f"+a, v == null ? "No valid flow" : fmt("flow",v) + " per CDU"); t("g"+a, tot == null ? "" : fmt("flow",tot) + " total");
+  }
+  t("pf", S.pf === "water" ? "Water" : S.pf.toUpperCase());
+  t("sf", S.sf === "pao" ? "Dielectric / PAO" : S.sf === "water" ? "Treated water" : S.sf.toUpperCase());
+  t("he", `Hot end ${fmt("dtemp",r.hotEnd)}`); t("ce", `Cold end ${fmt("dtemp",r.coldEnd)}`); t("q", fmt("kw",r.qCdu,1));
+  t("dp", fmt("press",r.dpTotal)); t("pw", num("kw",r.pShaft,2) + " kW shaft"); t("it", fmt("kw",S.load) + " total");
+  $("s-hx").setAttribute("stroke", r.pinchFail ? "var(--crit)" : "var(--axis)");
+  $("s-hx").setAttribute("stroke-width", r.pinchFail ? 4 : 2);
+  $("sch").classList.toggle("stop", !r.priOK);
+}
+
+/* ---------- Charts: one-series SVG line chart with crosshair, tooltip and keyboard stepping ---------- */
+function ticks(lo, hi, n) {
+  const raw = (hi-lo)/n, p = 10**Math.floor(Math.log10(raw)), st = [1,2,2.5,5,10].find(m => m*p >= raw)*p, out = [];
+  for (let i = Math.ceil(lo/st - 1e-9); i*st <= hi + st*1e-9; i++) out.push(+(i*st).toPrecision(12));
+  return out;
+}
+function lineChart(id, o) {
+  const box = $(id), W = Math.max(280, box.clientWidth), H = 270, m = { l:58, r:16, t:14, b:42 };
+  const x0 = o.pts[0].x, x1 = o.pts.at(-1).x, top = Math.max(...o.pts.map(p => p.y), o.op ? o.op.y : 0);
+  let yt = ticks(0, top*1.05, 5); if (yt.at(-1) < top) yt.push(yt.at(-1) + yt[1]);
+  const y1 = yt.at(-1), X = x => m.l + (x-x0)/(x1-x0)*(W-m.l-m.r), Y = y => H-m.b - y/y1*(H-m.t-m.b);
+  const n = v => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const xt = ticks(x0, x1, W < 420 ? 4 : 6);
+  let g = yt.map(v => `<path d="M${m.l} ${Y(v)}H${W-m.r}" stroke="var(--${v ? "grid" : "axis"})"/><text x="${m.l-8}" y="${Y(v)+4}" text-anchor="end">${n(v)}</text>`).join("") +
+    xt.map(v => `<text x="${X(v)}" y="${H-m.b+17}" text-anchor="middle">${n(v)}</text>`).join("") +
+    `<text x="${(m.l+W-m.r)/2}" y="${H-6}" text-anchor="middle">${o.xl}</text><text transform="translate(12 ${(m.t+H-m.b)/2}) rotate(-90)" text-anchor="middle">${o.yl}</text>` +
+    `<path d="M${o.pts.map(p => X(p.x).toFixed(1)+" "+Y(p.y).toFixed(1)).join("L")}" fill="none" stroke="var(--series)" stroke-width="2" stroke-linejoin="round"/>` +
+    `<path class="hair" stroke="var(--ink2)" hidden/>`;
+  if (o.op) {                                                              // operating point, dropped to both axes
+    const px = X(o.op.x), py = Y(o.op.y), left = o.side === "left" || px > W - 190;
+    g += `<path d="M${m.l} ${py}H${px}V${H-m.b}" fill="none" stroke="var(--point)" stroke-dasharray="4 4"/><circle cx="${px}" cy="${py}" r="6" fill="var(--point)" stroke="var(--surface)" stroke-width="2"/>` +
+      `<text class="pl" x="${px + (left ? -12 : 12)}" y="${py-10}" text-anchor="${left ? "end" : "start"}">${o.op.label}</text>`;
+  }
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${o.aria}">${g}</svg><div class="tip" hidden></div>`;
+  const svg = box.firstChild, tip = box.lastChild, hair = svg.querySelector(".hair"); let i = -1;
+  const show = j => {
+    i = Math.max(0, Math.min(o.pts.length-1, j)); const p = o.pts[i], px = X(p.x);
+    hair.setAttribute("d", `M${px} ${m.t}V${H-m.b}`); hair.removeAttribute("hidden");
+    tip.innerHTML = p.tip; tip.hidden = false;
+    const w = tip.offsetWidth; tip.style.left = Math.min(W-w, Math.max(0, px + 12 + w > W ? px-w-12 : px+12)) + "px"; tip.style.top = m.t + "px";
+  };
+  const hide = () => { hair.setAttribute("hidden",""); tip.hidden = true; };
+  svg.onpointermove = e => { const b = svg.getBoundingClientRect(), x = x0 + ((e.clientX-b.left)/b.width*W - m.l)/(W-m.l-m.r)*(x1-x0);
+    show(Math.round((x-x0)/(x1-x0)*(o.pts.length-1))); };
+  svg.onpointerleave = hide; svg.onblur = hide;
+  svg.onkeydown = e => { const s = { ArrowRight:1, ArrowLeft:-1 }[e.key]; if (s) { e.preventDefault(); show(i < 0 ? 0 : i+s); } };
+}
+const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th class="n">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td class="n">${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+
+function drawCharts(r) {
+  // 1. System curve, 25-150 % of design flow
+  const where = S.pipeBasis === "total" ? "in the common header" : "per CDU loop";
+  $("c1sub").textContent = `ΔP against flow ${where}, 25% to 150% of design flow`;
+  const c = []; for (let k = 25; k <= 150; k++) c.push(systemCurve(r, k/100));
+  lineChart("c1", { xl:`Flow (${label("flow")})`, yl:`System ΔP (${label("press")})`, side:"left",
+    aria:`System curve. Operating point ${fmt("flow",r.vPipe)} at ${fmt("press",r.dpTotal)}`,
+    pts:c.map(p => ({ x:conv("flow",p.V), y:conv("press",p.dp), tip:`<b>${fmt("press",p.dp)}</b><br><span>${fmt("flow",p.V)} (${Math.round(p.k*100)}%)</span>` })),
+    op:{ x:conv("flow",r.vPipe), y:conv("press",r.dpTotal), label:`${fmt("flow",r.vPipe)}, ${fmt("press",r.dpTotal)}` } });
+  $("c1t").innerHTML = table(["% of design",`Flow (${label("flow")})`,`Quadratic ΔP (${label("press")})`,`ΔP with f re-solved (${label("press")})`],
+    [25,50,75,100,125,150].map(k => { const p = systemCurve(r,k/100); return [k+"%", num("flow",p.V), num("press",p.dp), num("press",p.full)]; }));
+
+  // 2. Required flow against ΔT, 5-20 °C
+  const inR = S.dts >= 5 && S.dts <= 20;
+  $("c2sub").textContent = `Total secondary flow for ${fmt("kw",S.load)}` + (inR ? "" : `. Design ΔT of ${fmt("dtemp",S.dts)} is outside this range`);
+  const d = []; for (let i = 0; i <= 60; i++) d.push(5 + i/4);
+  lineChart("c2", { xl:`Secondary loop ΔT (${label("dtemp")})`, yl:`Total flow (${label("flow")})`,
+    aria:`Required total flow falls as loop ΔT rises. Design point ${fmt("dtemp",S.dts)}, ${fmt("flow",r.vs)}`,
+    pts:d.map(x => { const v = flowAtDT(S,x); return { x:conv("dtemp",x), y:conv("flow",v), tip:`<b>${fmt("flow",v)}</b><br><span>at ${fmt("dtemp",x,2)} ΔT</span>` }; }),
+    op: inR && { x:conv("dtemp",S.dts), y:conv("flow",r.vs), label:`${fmt("dtemp",S.dts)}, ${fmt("flow",r.vs)}` } });
+  $("c2t").innerHTML = table([`ΔT (${label("dtemp")})`,`Total flow (${label("flow")})`,`Per CDU (${label("flow")})`],
+    [5,6,8,10,12,14,16,18,20].map(x => { const v = flowAtDT(S,x); return [num("dtemp",x), num("flow",v), num("flow",v/S.n)]; }));
+}
+
+/* ---------- Export: every value in both unit systems ---------- */
+function exportRows() {
+  const rows = [];
+  for (const d of FIELDS) rows.push(d.opts ? { sec:"Inputs", label:d.label, k:"text", v:d.opts[S[d.id]] } : { sec:"Inputs", label:d.label, k:d.k, v:S[d.id] });
+  const pins = Object.entries(S.pins).flatMap(([l,o]) => Object.keys(o).map(p => (l === "s" ? "secondary " : "primary ") + p));
+  rows.push({ sec:"Inputs", label:"Overridden fluid properties", k:"text", v:pins.join("; ") || "none" });
+  rows.push(...resultRows(S, R));
+  checks(S, R, fmt).forEach(w => rows.push({ sec:"Checks", label:{ crit:"Critical", warn:"Caution", info:"Note", good:"OK" }[w.lv], k:"text", v:(w.title+" "+w.text).trim() }));
+  return rows.map(x => {
+    if (x.k === "text") return { ...x, si:x.v, siU:"", ip:x.v, ipU:"" };
+    const g = u => x.v == null ? null : +conv(x.k,x.v,u).toPrecision(8);
+    return { ...x, si:g("si"), siU:label(x.k,"si"), ip:g("ip"), ipU:label(x.k,"ip") };
+  });
+}
+function toCSV() {
+  const q = v => { v = v == null ? "n/a" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; };
+  return "\ufeff" + [["Section","Quantity","SI value","SI unit","IP value","IP unit"], ...exportRows().map(x => [x.sec,x.label,x.si,x.siU,x.ip,x.ipU])].map(l => l.map(q).join(",")).join("\r\n");
+}
+function toJSON() {
+  const o = { tool:"CDU Sizing Tool", generated:new Date().toISOString(), sections:{} };
+  for (const x of exportRows()) (o.sections[x.sec] ??= []).push(x.k === "text" ? { name:x.label, value:x.v } : { name:x.label, si:{ value:x.si, unit:x.siU }, ip:{ value:x.ip, unit:x.ipU } });
+  return JSON.stringify(o, null, 2);
+}
+document.querySelectorAll("[data-exp]").forEach(b => b.onclick = () => {
+  const t = b.dataset.exp, a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([t === "csv" ? toCSV() : toJSON()], { type: t === "csv" ? "text/csv;charset=utf-8" : "application/json" }));
+  a.download = `cdu_design_summary.${t}`; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000); $("export").open = false;
+});
+
+/* ---------- Top bar ---------- */
+function clearErrors() { document.querySelectorAll("input.bad").forEach(i => { i.classList.remove("bad"); i.removeAttribute("aria-invalid"); }); document.querySelectorAll(".err").forEach(e => e.hidden = true); }
+const leaveField = () => { if (document.activeElement.matches("#inputs input")) document.activeElement.blur(); };   // so the focused box refreshes too
+function setUnit(u) { leaveField(); unit = u; document.querySelectorAll("[data-unit]").forEach(b => b.setAttribute("aria-pressed", b.dataset.unit === u)); clearErrors(); update(); }
+document.querySelectorAll("[data-unit]").forEach(b => b.onclick = () => setUnit(b.dataset.unit));
+$("reset").onclick = () => { leaveField(); S = DEFAULTS(); clearErrors(); update(); };
+const isDark = () => (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "light")) === "dark";
+const themeLabel = () => $("theme").textContent = isDark() ? "Light mode" : "Dark mode";
+$("theme").onclick = () => { document.documentElement.dataset.theme = isDark() ? "light" : "dark"; themeLabel(); };
+matchMedia("(prefers-color-scheme:dark)").addEventListener("change", themeLabel);
+document.addEventListener("click", e => { if (!$("export").contains(e.target)) $("export").open = false; });
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("export").open = false; });
+let lastW = 0; new ResizeObserver(() => { const w = $("c1").clientWidth; if (w !== lastW) { lastW = w; drawCharts(R); } }).observe($("c1"));
+themeLabel(); setUnit("si");
+</script>
+</body>
+</html>
